@@ -1,0 +1,1823 @@
+<!DOCTYPE html>
+<html lang="ko">
+
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>JoinGo | 3D Scan Done Gate Dashboard</title>
+
+    <!-- 기존 라이브러리 -->
+    <script src="https://cdn.plot.ly/plotly-2.27.0.min.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-app.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-database.js"></script>
+
+    <!-- WebXR 플로팅 대시보드를 위한 html2canvas 추가 -->
+    <script src="https://html2canvas.hertzen.com/dist/html2canvas.min.js"></script>
+
+    <!-- Three.js Import Map 추가 -->
+    <script type="importmap">
+    {
+      "imports": {
+        "three": "https://unpkg.com/three@0.150.1/build/three.module.js",
+        "three/addons/": "https://unpkg.com/three@0.150.1/examples/jsm/"
+      }
+    }
+  </script>
+
+    <style>
+        :root {
+            --bg: #0b0f14;
+            --panel: #111821;
+            --panel2: #151f2a;
+            --panel3: #1c2735;
+            --line: rgba(255, 255, 255, .11);
+            --line2: rgba(255, 255, 255, .22);
+            --text: #edf3fa;
+            --muted: #9aa8b7;
+            --dim: #6f7e91;
+            --cyan: #3dd8ff;
+            --blue: #4b82ff;
+            --green: #55e08a;
+            --yellow: #f2bf4a;
+            --red: #ff5d6c;
+            --orange: #ff9a3d;
+            --radius: 20px;
+            --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace;
+            --font: "Pretendard", "Noto Sans KR", "Apple SD Gothic Neo", "Malgun Gothic", Inter, system-ui, sans-serif;
+        }
+
+        * {
+            box-sizing: border-box;
+        }
+
+        html,
+        body {
+            margin: 0;
+            min-height: 100%;
+        }
+
+        body {
+            font-family: var(--font);
+            color: var(--text);
+            background:
+                radial-gradient(circle at 8% 0%, rgba(75, 130, 255, .18), transparent 32rem),
+                radial-gradient(circle at 94% 6%, rgba(61, 216, 255, .11), transparent 28rem),
+                linear-gradient(180deg, #0b0f14 0%, #080c11 100%);
+        }
+
+        body::before {
+            content: "";
+            position: fixed;
+            inset: 0;
+            pointer-events: none;
+            z-index: -1;
+            background-image:
+                linear-gradient(rgba(255, 255, 255, .026) 1px, transparent 1px),
+                linear-gradient(90deg, rgba(255, 255, 255, .026) 1px, transparent 1px);
+            background-size: 42px 42px;
+            mask-image: linear-gradient(to bottom, rgba(0, 0, 0, .82), rgba(0, 0, 0, .10));
+        }
+
+        button,
+        input,
+        select {
+            font: inherit;
+        }
+
+        button {
+            cursor: pointer;
+        }
+
+        .topbar {
+            position: sticky;
+            top: 0;
+            z-index: 30;
+            min-height: 70px;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 16px;
+            padding: 13px clamp(18px, 4vw, 52px);
+            border-bottom: 1px solid var(--line);
+            background: rgba(11, 15, 20, .86);
+            backdrop-filter: blur(16px);
+        }
+
+        .brand {
+            display: flex;
+            gap: 12px;
+            align-items: center;
+            min-width: 0;
+        }
+
+        .brand-mark {
+            width: 40px;
+            height: 40px;
+            display: grid;
+            place-items: center;
+            border-radius: 14px;
+            border: 1px solid rgba(61, 216, 255, .40);
+            background: linear-gradient(145deg, rgba(75, 130, 255, .26), rgba(61, 216, 255, .08));
+            color: var(--cyan);
+            font-family: var(--mono);
+            font-weight: 900;
+            box-shadow: inset 0 0 18px rgba(61, 216, 255, .08), 0 0 26px rgba(75, 130, 255, .16);
+        }
+
+        .brand h1 {
+            margin: 0;
+            font-size: 24px;
+            letter-spacing: -.06em;
+            line-height: 1;
+        }
+
+        .brand span {
+            display: block;
+            margin-top: 5px;
+            color: var(--muted);
+            font-family: var(--mono);
+            font-size: 11px;
+            letter-spacing: .08em;
+            font-weight: 900;
+            white-space: nowrap;
+        }
+
+        .status-group {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            flex-wrap: wrap;
+            justify-content: flex-end;
+        }
+
+        .pill,
+        .tag {
+            display: inline-flex;
+            align-items: center;
+            gap: 7px;
+            padding: 7px 10px;
+            border-radius: 999px;
+            border: 1px solid var(--line);
+            background: rgba(255, 255, 255, .05);
+            color: var(--muted);
+            font-family: var(--mono);
+            font-size: 11px;
+            font-weight: 900;
+            white-space: nowrap;
+        }
+
+        .pill.ok,
+        .tag.ok {
+            color: var(--green);
+            border-color: rgba(85, 224, 138, .34);
+            background: rgba(85, 224, 138, .10);
+        }
+
+        .pill.warn,
+        .tag.warn {
+            color: var(--yellow);
+            border-color: rgba(242, 191, 74, .34);
+            background: rgba(242, 191, 74, .10);
+        }
+
+        .pill.danger,
+        .tag.danger {
+            color: var(--red);
+            border-color: rgba(255, 93, 108, .34);
+            background: rgba(255, 93, 108, .10);
+        }
+
+        .pill.blue,
+        .tag.blue {
+            color: var(--cyan);
+            border-color: rgba(61, 216, 255, .34);
+            background: rgba(61, 216, 255, .08);
+        }
+
+        .pill.off,
+        .tag.off {
+            color: var(--dim);
+            border-color: rgba(255, 255, 255, .12);
+            background: rgba(255, 255, 255, .04);
+        }
+
+        .pulse {
+            width: 8px;
+            height: 8px;
+            border-radius: 999px;
+            background: currentColor;
+            box-shadow: 0 0 14px currentColor;
+            animation: pulse 1.25s ease-in-out infinite;
+        }
+
+        @keyframes pulse {
+            50% {
+                opacity: .42;
+                transform: scale(.75);
+            }
+        }
+
+        .app {
+            width: min(1440px, calc(100% - 32px));
+            margin: 0 auto;
+            padding: 26px 0 44px;
+        }
+
+        .grid {
+            display: grid;
+            grid-template-columns: minmax(0, 1.55fr) minmax(360px, .8fr);
+            gap: 18px;
+            align-items: start;
+        }
+
+        .card {
+            border: 1px solid var(--line);
+            border-radius: var(--radius);
+            background: linear-gradient(180deg, rgba(21, 31, 42, .90), rgba(17, 24, 33, .90));
+            box-shadow: 0 22px 58px rgba(0, 0, 0, .24);
+            overflow: hidden;
+        }
+
+        .section-head {
+            padding: 18px 20px 0;
+            display: flex;
+            justify-content: space-between;
+            align-items: flex-start;
+            gap: 14px;
+        }
+
+        .section-title {
+            margin: 0;
+            font-size: 21px;
+            letter-spacing: -.04em;
+        }
+
+        .section-desc {
+            margin: 6px 0 0;
+            color: var(--muted);
+            font-size: 13px;
+            line-height: 1.55;
+        }
+
+        .hero {
+            display: grid;
+            grid-template-columns: 1.3fr .7fr;
+            gap: 18px;
+            margin-bottom: 18px;
+        }
+
+        .hero-main {
+            padding: 28px 30px;
+            min-height: 190px;
+            position: relative;
+        }
+
+        .hero-main h2 {
+            margin: 16px 0 10px;
+            max-width: 880px;
+            font-size: clamp(30px, 4.2vw, 52px);
+            line-height: 1.0;
+            letter-spacing: -.07em;
+        }
+
+        .hero-main p {
+            margin: 0;
+            color: var(--muted);
+            line-height: 1.65;
+            font-size: 15px;
+            max-width: 900px;
+        }
+
+        .metric-grid {
+            display: grid;
+            grid-template-columns: repeat(2, 1fr);
+            gap: 10px;
+            padding: 14px;
+        }
+
+        .metric {
+            padding: 14px;
+            min-height: 92px;
+            border: 1px solid var(--line);
+            border-radius: 16px;
+            background: rgba(255, 255, 255, .045);
+        }
+
+        .metric small {
+            display: block;
+            color: var(--muted);
+            font-family: var(--mono);
+            font-size: 10px;
+            letter-spacing: .08em;
+            font-weight: 900;
+        }
+
+        .metric b {
+            display: block;
+            margin-top: 8px;
+            font-size: 28px;
+            letter-spacing: -.05em;
+        }
+
+        .metric span {
+            display: block;
+            margin-top: 4px;
+            color: var(--dim);
+            font-size: 12px;
+        }
+
+        .viewer-wrap {
+            padding: 16px 20px 20px;
+        }
+
+        .toolbar {
+            display: flex;
+            gap: 10px;
+            flex-wrap: wrap;
+            margin-bottom: 12px;
+            align-items: center;
+        }
+
+        select,
+        input {
+            min-height: 40px;
+            border: 1px solid var(--line);
+            border-radius: 12px;
+            background: rgba(0, 0, 0, .24);
+            color: var(--text);
+            padding: 9px 11px;
+            outline: none;
+        }
+
+        select {
+            min-width: 280px;
+        }
+
+        input {
+            min-width: 240px;
+        }
+
+        select:focus,
+        input:focus {
+            border-color: rgba(61, 216, 255, .42);
+            box-shadow: 0 0 0 3px rgba(61, 216, 255, .08);
+        }
+
+        .btn {
+            display: inline-flex;
+            justify-content: center;
+            align-items: center;
+            gap: 8px;
+            min-height: 40px;
+            border: 1px solid var(--line);
+            border-radius: 12px;
+            padding: 9px 12px;
+            background: rgba(255, 255, 255, .06);
+            color: var(--text);
+            font-weight: 850;
+            transition: .18s ease;
+        }
+
+        .btn:hover {
+            transform: translateY(-1px);
+            background: rgba(255, 255, 255, .09);
+        }
+
+        .btn.primary {
+            color: var(--cyan);
+            border-color: rgba(61, 216, 255, .34);
+            background: rgba(61, 216, 255, .10);
+        }
+
+        .btn.green {
+            color: var(--green);
+            border-color: rgba(85, 224, 138, .30);
+            background: rgba(85, 224, 138, .10);
+        }
+
+        .btn.danger {
+            color: var(--red);
+            border-color: rgba(255, 93, 108, .30);
+            background: rgba(255, 93, 108, .10);
+        }
+
+        .btn.warn {
+            color: var(--yellow);
+            border-color: rgba(242, 191, 74, .30);
+            background: rgba(242, 191, 74, .10);
+        }
+
+        .btn:disabled {
+            opacity: .45;
+            cursor: not-allowed;
+            transform: none;
+        }
+
+        .plot-shell {
+            position: relative;
+            width: 100%;
+            height: min(72vh, 650px);
+            min-height: 420px;
+            border: 1px solid var(--line2);
+            border-radius: 18px;
+            background:
+                linear-gradient(rgba(255, 255, 255, .03) 1px, transparent 1px),
+                linear-gradient(90deg, rgba(255, 255, 255, .03) 1px, transparent 1px),
+                rgba(0, 0, 0, .22);
+            background-size: 34px 34px, 34px 34px, auto;
+            overflow: hidden;
+        }
+
+        #plot {
+            width: 100%;
+            height: 100%;
+        }
+
+        .scan-overlay {
+            position: absolute;
+            inset: 0;
+            display: grid;
+            place-items: center;
+            padding: 24px;
+            pointer-events: none;
+            background: radial-gradient(circle at center, rgba(61, 216, 255, .08), rgba(0, 0, 0, .05) 40%, rgba(0, 0, 0, .28));
+        }
+
+        .scan-card {
+            width: min(520px, 100%);
+            padding: 24px;
+            border: 1px dashed rgba(61, 216, 255, .38);
+            border-radius: 22px;
+            background: rgba(17, 24, 33, .78);
+            text-align: center;
+            box-shadow: 0 22px 60px rgba(0, 0, 0, .30);
+        }
+
+        .scan-card h3 {
+            margin: 12px 0 8px;
+            font-size: 26px;
+            letter-spacing: -.05em;
+        }
+
+        .scan-card p {
+            margin: 0;
+            color: var(--muted);
+            line-height: 1.65;
+        }
+
+        .scan-loader {
+            width: 48px;
+            height: 48px;
+            margin: 0 auto;
+            border-radius: 50%;
+            border: 3px solid rgba(61, 216, 255, .18);
+            border-top-color: var(--cyan);
+            animation: spin 1s linear infinite;
+        }
+
+        @keyframes spin {
+            to {
+                transform: rotate(360deg);
+            }
+        }
+
+        .side-stack {
+            display: grid;
+            gap: 18px;
+        }
+
+        .list {
+            padding: 14px 14px 16px;
+            max-height: 430px;
+            overflow: auto;
+        }
+
+        .row-card {
+            width: 100%;
+            display: grid;
+            grid-template-columns: 1fr auto;
+            gap: 10px;
+            align-items: center;
+            margin-bottom: 9px;
+            padding: 12px 12px;
+            border: 1px solid var(--line);
+            border-radius: 15px;
+            background: rgba(255, 255, 255, .04);
+            color: inherit;
+            text-align: left;
+        }
+
+        .row-card:hover,
+        .row-card.active {
+            border-color: rgba(61, 216, 255, .38);
+            background: rgba(61, 216, 255, .075);
+        }
+
+        .row-title {
+            font-weight: 900;
+            font-size: 14px;
+        }
+
+        .row-meta {
+            margin-top: 4px;
+            color: var(--muted);
+            font-family: var(--mono);
+            font-size: 11px;
+            line-height: 1.5;
+        }
+
+        .detail {
+            padding: 16px 20px 20px;
+        }
+
+        .detail-empty {
+            padding: 24px;
+            border: 1px dashed rgba(255, 255, 255, .20);
+            border-radius: 16px;
+            color: var(--muted);
+            text-align: center;
+            line-height: 1.55;
+        }
+
+        .detail-grid {
+            display: grid;
+            grid-template-columns: repeat(2, 1fr);
+            gap: 10px;
+            margin-top: 12px;
+        }
+
+        .cell {
+            padding: 12px;
+            border: 1px solid var(--line);
+            border-radius: 14px;
+            background: rgba(255, 255, 255, .04);
+        }
+
+        .cell span {
+            display: block;
+            color: var(--muted);
+            font-family: var(--mono);
+            font-size: 10px;
+            font-weight: 900;
+            letter-spacing: .06em;
+        }
+
+        .cell b {
+            display: block;
+            margin-top: 6px;
+            font-size: 15px;
+            word-break: break-word;
+        }
+
+        .contract {
+            margin-top: 18px;
+        }
+
+        .path-box {
+            margin: 14px 20px 20px;
+            padding: 14px 15px;
+            border: 1px solid var(--line);
+            border-radius: 16px;
+            background: rgba(0, 0, 0, .22);
+            color: var(--muted);
+            font-family: var(--mono);
+            font-size: 12px;
+            line-height: 1.65;
+            white-space: pre-wrap;
+            overflow-x: auto;
+        }
+
+        .toast {
+            position: fixed;
+            right: 18px;
+            bottom: 18px;
+            z-index: 100;
+            max-width: min(420px, calc(100% - 36px));
+            padding: 13px 15px;
+            border: 1px solid rgba(61, 216, 255, .28);
+            border-radius: 16px;
+            background: rgba(17, 24, 33, .96);
+            box-shadow: 0 18px 44px rgba(0, 0, 0, .32);
+            color: var(--text);
+            font-size: 14px;
+            opacity: 0;
+            transform: translateY(10px);
+            transition: .2s ease;
+            pointer-events: none;
+        }
+
+        .toast.show {
+            opacity: 1;
+            transform: translateY(0);
+        }
+
+        .modal {
+            position: fixed;
+            inset: 0;
+            z-index: 90;
+            display: none;
+            place-items: center;
+            padding: 20px;
+            background: rgba(0, 0, 0, .62);
+            backdrop-filter: blur(4px);
+        }
+
+        .modal.show {
+            display: grid;
+        }
+
+        .modal-card {
+            width: min(560px, 100%);
+            border: 1px solid rgba(255, 93, 108, .35);
+            border-radius: 24px;
+            background: linear-gradient(180deg, rgba(43, 24, 31, .98), rgba(17, 24, 33, .98));
+            box-shadow: 0 30px 80px rgba(0, 0, 0, .44);
+            overflow: hidden;
+        }
+
+        .modal-card header {
+            padding: 22px 24px 0;
+        }
+
+        .modal-card h3 {
+            margin: 10px 0 6px;
+            font-size: 30px;
+            letter-spacing: -.06em;
+        }
+
+        .modal-card p {
+            margin: 0;
+            color: #ffdce1;
+            line-height: 1.65;
+        }
+
+        .modal-actions {
+            padding: 18px 24px 24px;
+            display: flex;
+            gap: 10px;
+            flex-wrap: wrap;
+            justify-content: flex-end;
+        }
+
+        .dev-panel {
+            margin-top: 18px;
+        }
+
+        .dev-controls {
+            padding: 16px 20px 20px;
+            display: flex;
+            gap: 10px;
+            flex-wrap: wrap;
+        }
+
+        @media (max-width: 1040px) {
+
+            .hero,
+            .grid {
+                grid-template-columns: 1fr;
+            }
+
+            .plot-shell {
+                height: 520px;
+            }
+        }
+
+        @media (max-width: 720px) {
+            .topbar {
+                align-items: flex-start;
+            }
+
+            .status-group {
+                display: none;
+            }
+
+            .metric-grid,
+            .detail-grid {
+                grid-template-columns: 1fr 1fr;
+            }
+
+            select,
+            input {
+                min-width: 100%;
+                flex: 1;
+            }
+
+            .plot-shell {
+                height: 430px;
+            }
+        }
+    </style>
+</head>
+
+<body>
+    <header class="topbar">
+        <div class="brand">
+            <div class="brand-mark">JG</div>
+            <div>
+                <h1>JoinGo</h1>
+                <span>3D SCAN DONE GATED + COLOR DASHBOARD</span>
+            </div>
+        </div>
+        <div class="status-group">
+            <span id="dbPill" class="pill warn"><span class="pulse"></span>DB 연결 대기</span>
+            <span id="scanPill" class="pill off"><span class="pulse"></span>스캔 대기</span>
+            <span id="exceptionPill" class="pill ok"><span class="pulse"></span>예외 없음</span>
+            <span id="robotPill" class="pill warn"><span class="pulse"></span>로봇 상태 대기</span>
+        </div>
+    </header>
+
+    <main class="app">
+        <section class="hero">
+            <div class="card hero-main">
+                <span class="tag blue">3d_scan_done 트리거 기반</span>
+                <h2>3D 스캔이 완료된 뒤에만 결과를 받아와서 렌더링합니다.</h2>
+                <p>
+                    메인 웹은 더 이상 3D 캡처 데이터를 실시간으로 계속 다시 그리지 않고, 배경 Point Cloud는 색감을 유지한 채 선택한 포인트 수만큼 경량 표시합니다.
+                    <b>twin_state/site_joingo_lab_001/current_inspection/3d_scan_done</b> 값이 true가 되는 순간에만 완성된 capture
+                    데이터를 한 번 읽고 3D 화면에 표시합니다.
+                    스캔 중에는 기존 3D 화면을 유지하거나 대기 화면만 보여주기 때문에 렉을 줄일 수 있습니다.
+                </p>
+            </div>
+            <div class="card metric-grid">
+                <div class="metric"><small>TOTAL SCREWS</small><b id="mTotal">0</b><span>현재 검사 대상</span></div>
+                <div class="metric"><small>DEFECTS</small><b id="mDefect">0</b><span>불량 감지 수</span></div>
+                <div class="metric"><small>CAPTURE</small><b id="mCapture"
+                        style="font-size:18px;line-height:1.25;">-</b><span>현재 캡처 ID</span></div>
+                <div class="metric"><small>SCAN FLAG</small><b id="mScan"
+                        style="font-size:18px;line-height:1.25;">WAIT</b><span>3d_scan_done 상태</span></div>
+            </div>
+        </section>
+
+        <section class="grid">
+            <div class="card">
+                <div class="section-head">
+                    <div>
+                        <h2 class="section-title">3D 검사 화면</h2>
+                        <p class="section-desc">스캔 완료 신호가 true가 될 때만 색감을 유지한 경량 3D 배경과 markers를 읽어 Plotly를 갱신합니다.</p>
+                    </div>
+                    <span id="viewerBadge" class="tag warn">3d_scan_done 대기</span>
+                </div>
+                <div class="viewer-wrap">
+                    <div class="toolbar">
+                        <select id="captureSelect" title="검사 캡처 선택"></select>
+                        <button id="btnLoadCompleted" class="btn primary">완성 스캔 불러오기</button>
+                        <button id="btnForceLoad" class="btn warn">강제 로드</button>
+                        <button id="btnRefreshBg" class="btn">배경 다시 로드</button>
+                        <select id="pointBudget" title="3D 배경 포인트 수 제한">
+                            <option value="10000" selected>배경 1만점</option>
+                            <option value="20000">배경 2만점</option>
+                            <option value="30000">배경 3만점</option>
+                            <option value="40000">배경 4만점</option>
+                            <option value="50000">배경 5만점</option>
+                        </select>
+                        <!-- 새로 추가된 WebXR 모드 버튼 컨테이너 -->
+                        <div id="vr-container" style="margin-left: auto;"></div>
+                    </div>
+                    <div class="plot-shell">
+                        <div id="plot"></div>
+                        <div id="scanOverlay" class="scan-overlay">
+                            <div class="scan-card">
+                                <div class="scan-loader"></div>
+                                <h3 id="scanOverlayTitle">3D 스캔 완료 대기 중</h3>
+                                <p id="scanOverlayText">DB의 3d_scan_done 값이 true가 되면 완성된 캡처를 한 번만 불러와 표시합니다.</p>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <aside class="side-stack">
+                <div class="card">
+                    <div class="section-head">
+                        <div>
+                            <h2 class="section-title">나사 상태</h2>
+                            <p class="section-desc">완성된 캡처의 markers 데이터를 정규화해서 표시합니다.</p>
+                        </div>
+                        <span id="screwCount" class="tag blue">0개</span>
+                    </div>
+                    <div id="screwList" class="list"></div>
+                </div>
+
+                <div class="card">
+                    <div class="section-head">
+                        <div>
+                            <h2 class="section-title">상세 정보</h2>
+                            <p class="section-desc">나사를 선택하면 좌표, 판정, 신뢰도, 단차 정보를 표시합니다.</p>
+                        </div>
+                    </div>
+                    <div id="detailPanel" class="detail"></div>
+                </div>
+
+                <div class="card">
+                    <div class="section-head">
+                        <div>
+                            <h2 class="section-title">최근 검사 이벤트</h2>
+                            <p class="section-desc">events/site_joingo_lab_001 하위 검사 완료 이벤트를 표시합니다.</p>
+                        </div>
+                    </div>
+                    <div id="eventList" class="list" style="max-height:260px;"></div>
+                </div>
+            </aside>
+        </section>
+
+        <section class="card contract">
+            <div class="section-head">
+                <div>
+                    <h2 class="section-title">웹 연동 데이터 계약</h2>
+                    <p class="section-desc">3D 스캔 데이터는 완료 플래그가 true일 때만 메인 웹이 읽습니다.</p>
+                </div>
+                <span class="tag ok">GATED + COLOR</span>
+            </div>
+            <pre class="path-box">[스캔 중 ROS/Python 노드가 쓰는 경로]
+twin_state/site_joingo_lab_001/current_inspection/capture_id      : 저장 완료된 캡처 ID
+twin_state/site_joingo_lab_001/current_inspection/3d_scan_done    : false → 스캔 중, true → 스캔 완료
+twin_state/site_joingo_lab_001/current_inspection/scan_status     : SCANNING | DONE | ERROR 등 선택 필드
+inspections/site_joingo_lab_001/captures/{capture_id}             : 완성된 3D 캡처 데이터
+  ├─ metadata
+  ├─ summary
+  ├─ markers
+  ├─ storage_refs/background_light_url     : 권장, 색상 유지/다운샘플된 경량 배경
+  └─ storage_refs/background_url           : fallback, 원본 배경
+
+[웹이 실시간으로 계속 구독하는 경량 경로]
+twin_state/site_joingo_lab_001/current_inspection                 : capture_id, 3d_scan_done, summary 정도만 수신
+exceptionstatus/current                                           : 예외상황 팝업
+exceptionstatus/history                                           : 예외 이력
+events/site_joingo_lab_001                                        : 검사 완료 이벤트
+
+[웹이 무거운 데이터로 판단하고 상시 구독하지 않는 경로]
+inspections/site_joingo_lab_001/captures 전체 실시간 value 구독 X
+background_url 원본 Point Cloud 상시 reload X
+색상 배열(colors)은 선택된 포인트만 샘플링해서 유지
+포인트 수 제한 후 Plotly.react 실행
+markers 실시간 변경마다 Plotly.react 반복 X
+
+[웹이 쓰는 경로]
+exceptioncommand                                                  : 재개 명령 push
+exceptionstatus/current                                           : 재개 요청 상태 업데이트
+exceptionstatus/history                                           : 재개 요청 이력 push</pre>
+        </section>
+
+        <section class="card dev-panel">
+            <div class="section-head">
+                <div>
+                    <h2 class="section-title">개발 테스트</h2>
+                    <p class="section-desc">실제 ROS/Python 노드는 스캔 시작 시 false, 스캔 완료 시 true를 써주면 됩니다.</p>
+                </div>
+            </div>
+            <div class="dev-controls">
+                <button class="btn warn" onclick="setScanDoneForTest(false)">스캔 시작 테스트(false)</button>
+                <button class="btn green" onclick="setScanDoneForTest(true)">스캔 완료 테스트(true)</button>
+                <button class="btn danger" onclick="raiseException('EMERGENCY_STOP')">비상정지 테스트</button>
+                <button class="btn warn" onclick="raiseException('PAUSE')">일시정지 테스트</button>
+                <button class="btn danger" onclick="raiseException('SAFETY_STOP')">안전정지 테스트</button>
+                <button class="btn green" onclick="sendResumeCommand()">조치완료 · 재개 신호</button>
+            </div>
+        </section>
+    </main>
+
+    <div id="exceptionModal" class="modal">
+        <div class="modal-card">
+            <header>
+                <span id="modalType" class="tag danger">예외 상황</span>
+                <h3 id="modalTitle">예외 상황 발생</h3>
+                <p id="modalMessage">설비 상태를 확인한 뒤 재개하세요.</p>
+            </header>
+            <div class="modal-actions">
+                <button class="btn" onclick="hideExceptionModal()">확인만 하기</button>
+                <button class="btn green" onclick="sendResumeCommand()">조치 완료 · 재개 신호 전송</button>
+            </div>
+        </div>
+    </div>
+
+    <div id="toast" class="toast"></div>
+
+    <!-- 기존 Firebase 및 UI 로직 스크립트 -->
+    <script>
+        const firebaseConfig = {
+            apiKey: "AIzaSyCCY5tdlAhNhhlxCwdXHOTOrnyGWGFz6hc",
+            authDomain: "rokey-d-2-4c32a.firebaseapp.com",
+            databaseURL: "https://rokey-d-2-4c32a-default-rtdb.asia-southeast1.firebasedatabase.app",
+            projectId: "rokey-d-2-4c32a",
+            storageBucket: "rokey-d-2-4c32a.firebasestorage.app",
+            messagingSenderId: "97777845306",
+            appId: "1:97777845306:web:6a3122b918c1f3651c2103",
+            measurementId: "G-3L4G46B6H8"
+        };
+
+        const COMPANY_ID = "company_joingo_001";
+        const SITE_ID = "site_joingo_lab_001";
+        const ROBOT_ID = "dsr01";
+
+        const PATHS = {
+            company: `companies/${COMPANY_ID}`,
+            site: `sites/${SITE_ID}`,
+            currentInspection: `twin_state/${SITE_ID}/current_inspection`,
+            twinRobot: `twin_state/${SITE_ID}/robots/${ROBOT_ID}`,
+            robot: `robots/${ROBOT_ID}`,
+            captures: `inspections/${SITE_ID}/captures`,
+            capture: (captureId) => `inspections/${SITE_ID}/captures/${captureId}`,
+            events: `events/${SITE_ID}`,
+            exceptionCurrent: "exceptionstatus/current",
+            exceptionHistory: "exceptionstatus/history",
+            exceptionCommand: "exceptioncommand"
+        };
+
+        let db = null;
+        let capturesIndex = {};
+        let currentCaptureId = null;
+        let pendingCaptureId = null;
+        let lastRenderedCaptureId = null;
+        let selectedScrewId = null;
+        let backgroundUrl = "";
+        let currentBackground = null;
+        let backgroundCacheKey = "";
+        let currentException = null;
+        let currentInspection = {};
+        let scanDone = false;
+        let isLoadingCapture = false;
+
+        const $ = (id) => document.getElementById(id);
+
+        const exceptionMeta = {
+            EMERGENCY_STOP: {
+                label: "비상정지",
+                message: "비상정지 신호가 감지되었습니다. 설비와 작업자 안전 상태를 확인한 뒤 재개 신호를 전송하세요."
+            },
+            PAUSE: {
+                label: "일시정지",
+                message: "공정 일시정지 신호가 감지되었습니다. 정지 원인을 확인하고 작업 조건이 안정되면 재개하세요."
+            },
+            SAFETY_STOP: {
+                label: "안전정지(외부충돌)",
+                message: "외부충돌 또는 안전 인터락에 의한 안전정지가 감지되었습니다. 충돌 원인과 작업 공간을 점검한 뒤 재개하세요."
+            }
+        };
+
+        function timeText(value) {
+            if (!value) return "-";
+            if (typeof value === "string" && value.includes("-")) return value;
+            const n = Number(value);
+            if (!Number.isFinite(n)) return String(value);
+            return new Date(n).toLocaleString("ko-KR", {
+                month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit"
+            });
+        }
+
+        function toast(message) {
+            const box = $("toast");
+            box.textContent = message;
+            box.classList.add("show");
+            clearTimeout(window.__toastTimer);
+            window.__toastTimer = setTimeout(() => box.classList.remove("show"), 2600);
+        }
+
+        function setPill(id, mode, text) {
+            const el = $(id);
+            if (!el) return;
+            el.className = `pill ${mode}`;
+            el.innerHTML = `<span class="pulse"></span>${text}`;
+        }
+
+        function setTag(id, mode, text) {
+            const el = $(id);
+            if (!el) return;
+            el.className = `tag ${mode}`;
+            el.textContent = text;
+        }
+
+        function initFirebase() {
+            try {
+                firebase.initializeApp(firebaseConfig);
+                db = firebase.database();
+                setPill("dbPill", "ok", "Firebase 연결됨");
+                subscribeLightPaths();
+                loadCaptureIndexOnce();
+                showScanWaiting("DB의 3d_scan_done 신호를 기다리는 중입니다.");
+            } catch (error) {
+                setPill("dbPill", "danger", "DB 연결 오류");
+                toast("Firebase 초기화 실패: " + error.message);
+            }
+        }
+
+        function subscribeLightPaths() {
+            db.ref(PATHS.company).on("value", (snap) => {
+                const company = snap.val();
+                if (company?.name) document.title = `${company.name} | 3D Scan Done Dashboard`;
+            });
+
+            db.ref(PATHS.site).on("value", (snap) => {
+                const site = snap.val() || {};
+                if (site.latest_capture_id && !pendingCaptureId) {
+                    pendingCaptureId = site.latest_capture_id;
+                    currentCaptureId = currentCaptureId || site.latest_capture_id;
+                    renderCaptureOptions();
+                    maybeLoadCompletedScan("site.latest_capture_id");
+                }
+            });
+
+            db.ref(PATHS.currentInspection).on("value", (snap) => {
+                const info = snap.val() || {};
+                currentInspection = info;
+
+                const captureId = info.capture_id || info.latest_capture_id || pendingCaptureId;
+                if (captureId) {
+                    pendingCaptureId = captureId;
+                    currentCaptureId = currentCaptureId || captureId;
+                }
+
+                scanDone = Boolean(info["3d_scan_done"] === true || info.scan_done === true || info.scan_status === "DONE");
+
+                $("mTotal").textContent = info.total_count ?? info.summary?.total_count ?? $("mTotal").textContent ?? "-";
+                $("mDefect").textContent = info.defect_count ?? info.summary?.defect_count ?? $("mDefect").textContent ?? "-";
+                $("mCapture").textContent = captureId ? captureId.replace("capture_", "") : "-";
+                $("mScan").textContent = scanDone ? "DONE" : (info.scan_status || "WAIT");
+                renderScanState(info);
+                maybeLoadCompletedScan("current_inspection");
+            });
+
+            db.ref(PATHS.twinRobot).on("value", (snap) => {
+                const state = snap.val() || {};
+                const mode = state.status === "ready" ? "ok" : state.status ? "warn" : "warn";
+                setPill("robotPill", mode, `로봇 ${state.status || "대기"}`);
+            });
+
+            db.ref(PATHS.events).limitToLast(10).on("value", (snap) => {
+                const events = [];
+                snap.forEach((child) => events.push({ key: child.key, ...child.val() }));
+                events.sort((a, b) => Number(b.created_at || 0) - Number(a.created_at || 0));
+                renderEvents(events);
+            });
+
+            db.ref(PATHS.exceptionCurrent).on("value", (snap) => {
+                const ex = snap.val();
+                currentException = ex || null;
+                renderException(ex);
+            });
+        }
+
+        async function loadCaptureIndexOnce() {
+            if (!db) return;
+            try {
+                const snap = await db.ref(PATHS.captures).once("value");
+                const raw = snap.val() || {};
+                capturesIndex = raw;
+                if (!currentCaptureId) currentCaptureId = pickLatestCaptureId(raw);
+                renderCaptureOptions();
+            } catch (error) {
+                toast("캡처 목록 로드 실패: " + error.message);
+            }
+        }
+
+        function pickLatestCaptureId(capturesObj) {
+            const entries = Object.entries(capturesObj || {});
+            if (!entries.length) return null;
+            entries.sort((a, b) => Number((b[1].metadata || {}).created_at || 0) - Number((a[1].metadata || {}).created_at || 0));
+            return entries[0][0];
+        }
+
+        function renderCaptureOptions() {
+            const select = $("captureSelect");
+            const entries = Object.entries(capturesIndex || {});
+            entries.sort((a, b) => Number((b[1].metadata || {}).created_at || 0) - Number((a[1].metadata || {}).created_at || 0));
+
+            select.innerHTML = entries.map(([id, cap]) => {
+                const md = cap.metadata || {};
+                const summary = cap.summary || {};
+                const label = `${md.workstation_name || id} · ${md.time_display || md.timestamp || id} · 불량 ${summary.defect_count ?? 0}/${summary.total_count ?? 0}`;
+                return `<option value="${id}" ${id === currentCaptureId ? "selected" : ""}>${label}</option>`;
+            }).join("");
+
+            if (!entries.length && currentCaptureId) {
+                select.innerHTML = `<option value="${currentCaptureId}">${currentCaptureId}</option>`;
+            } else if (!entries.length) {
+                select.innerHTML = `<option>캡처 데이터 없음</option>`;
+            }
+        }
+
+        function renderScanState(info = {}) {
+            if (scanDone) {
+                setPill("scanPill", "ok", "3D 스캔 완료");
+                setTag("viewerBadge", "blue", "완성 스캔 수신");
+                hideScanOverlay();
+                return;
+            }
+
+            const status = info.scan_status || "WAIT";
+            const text = status === "SCANNING" ? "3D 스캔 진행 중" : "3d_scan_done 대기";
+            setPill("scanPill", status === "SCANNING" ? "warn" : "off", text);
+            setTag("viewerBadge", status === "SCANNING" ? "warn" : "off", text);
+            showScanWaiting(status === "SCANNING" ? "스캔이 진행 중입니다. 완료 신호가 들어오면 화면을 갱신합니다." : "아직 3d_scan_done=true 신호가 들어오지 않았습니다.");
+        }
+
+        function showScanWaiting(message) {
+            const overlay = $("scanOverlay");
+            if (!overlay) return;
+            overlay.style.display = "grid";
+            $("scanOverlayTitle").textContent = scanDone ? "스캔 결과 로딩 중" : "3D 스캔 완료 대기 중";
+            $("scanOverlayText").textContent = message;
+        }
+
+        function hideScanOverlay() {
+            const overlay = $("scanOverlay");
+            if (overlay) overlay.style.display = "none";
+        }
+
+        async function maybeLoadCompletedScan(source = "unknown") {
+            if (!scanDone) return;
+            const captureId = pendingCaptureId || currentCaptureId;
+            if (!captureId) return;
+            if (isLoadingCapture) return;
+            if (lastRenderedCaptureId === captureId) return;
+            await loadCaptureById(captureId, { reason: source, force: false });
+        }
+
+        async function loadCaptureById(captureId, options = {}) {
+            if (!db || !captureId) return;
+            const { force = false, reason = "manual" } = options;
+            if (isLoadingCapture) return;
+            if (!force && lastRenderedCaptureId === captureId) return;
+
+            isLoadingCapture = true;
+            currentCaptureId = captureId;
+            setTag("viewerBadge", "warn", "캡처 로딩");
+            showScanWaiting(`완성된 캡처 ${captureId} 데이터를 불러오는 중입니다.`);
+
+            try {
+                const snap = await db.ref(PATHS.capture(captureId)).once("value");
+                const cap = snap.val();
+                if (!cap) {
+                    setTag("viewerBadge", "danger", "캡처 없음");
+                    toast(`캡처 데이터가 없습니다: ${captureId}`);
+                    return;
+                }
+
+                capturesIndex[captureId] = cap;
+                currentCaptureId = captureId;
+                selectedScrewId = null;
+                renderCaptureOptions();
+                renderCapture(cap);
+                lastRenderedCaptureId = captureId;
+                toast(reason === "manual" ? "완성 스캔 결과를 불러왔습니다." : "3d_scan_done 신호를 받아 3D 화면을 갱신했습니다.");
+            } catch (error) {
+                setTag("viewerBadge", "danger", "로드 실패");
+                toast("캡처 로드 실패: " + error.message);
+            } finally {
+                isLoadingCapture = false;
+            }
+        }
+
+        function renderCapture(cap) {
+            const md = cap.metadata || {};
+            const summary = cap.summary || {};
+            const markers = normalizeMarkers(cap.markers);
+            const bg = pickBackgroundUrl(cap);
+
+            setTag("viewerBadge", summary.defect_count > 0 ? "danger" : "ok", summary.defect_count > 0 ? "불량 감지" : "정상");
+            $("mTotal").textContent = summary.total_count ?? markers.length;
+            $("mDefect").textContent = summary.defect_count ?? markers.filter(m => m.status === "defect").length;
+            $("mCapture").textContent = currentCaptureId ? currentCaptureId.replace("capture_", "") : "-";
+            $("mScan").textContent = "DONE";
+            $("screwCount").textContent = `${markers.length}개`;
+
+            if (!selectedScrewId || !markers.some(m => m.id === selectedScrewId)) {
+                selectedScrewId = markers[0]?.id || null;
+            }
+
+            renderScrewList(markers);
+            renderDetail(markers.find(m => m.id === selectedScrewId) || null);
+            loadBackgroundAndRender(bg, markers, md);
+        }
+
+        function normalizeMarkers(rawMarkers) {
+            if (!rawMarkers) return [];
+            const entries = Array.isArray(rawMarkers)
+                ? rawMarkers.map((m, i) => [m.id || m.screw_id || `screw_${i}`, m])
+                : Object.entries(rawMarkers);
+
+            return entries.map(([key, info], idx) => {
+                const pos = info.position || info;
+                const rawStatus = info.status;
+                let status = "unknown";
+                if (rawStatus === true || rawStatus === "normal" || rawStatus === "OK") status = "normal";
+                if (rawStatus === false || rawStatus === "defect" || rawStatus === "NG") status = "defect";
+                const id = info.screw_id || info.marker_id || info.id || key || `screw_${idx}`;
+                return {
+                    key,
+                    id,
+                    index: idx,
+                    status,
+                    x: Number(pos.x ?? info.x ?? 0),
+                    y: Number(pos.y ?? info.y ?? 0),
+                    z: Number(pos.z ?? info.z ?? 0),
+                    confidence: info.confidence,
+                    delta_z_mm: info.delta_z_mm,
+                    defect_type: info.defect_type || (status === "defect" ? "height_defect" : "none"),
+                    bbox: info.bbox,
+                    frame_id: pos.frame_id || info.frame_id || "base_link",
+                    updated_at: info.updated_at || info.time
+                };
+            });
+        }
+
+        function getPointBudget() {
+            const n = Number($("pointBudget")?.value ?? 10000);
+            return Number.isFinite(n) ? n : 6000;
+        }
+
+        function pickBackgroundUrl(cap) {
+            const refs = cap.storage_refs || {};
+            // 가장 권장: ROS/Python이 별도로 만들어 둔 경량 배경 파일
+            return refs.background_light_url || refs.background_lite_url || cap.background_light_url || cap.background_lite_url || refs.background_url || cap.background_url || "";
+        }
+
+        function getBackgroundCacheKey(url) {
+            return `${url}::budget=${getPointBudget()}::color`;
+        }
+
+        function sampleNumericArray(arrayLike, step, limit) {
+            if (!arrayLike || !arrayLike.length) return [];
+            const out = [];
+            for (let i = 0; i < arrayLike.length && out.length < limit; i += step) {
+                const v = Number(arrayLike[i]);
+                if (Number.isFinite(v)) out.push(v);
+            }
+            return out;
+        }
+
+        function sampleColorArray(arrayLike, step, limit) {
+            if (!arrayLike || !arrayLike.length) return [];
+            const out = [];
+            for (let i = 0; i < arrayLike.length && out.length < limit; i += step) {
+                const v = arrayLike[i];
+                if (v !== undefined && v !== null) out.push(v);
+            }
+            return out;
+        }
+
+        function makeLightBackground(bgData) {
+            const budget = getPointBudget();
+            if (!budget || budget <= 0) return null;
+            if (!bgData || !Array.isArray(bgData.x) || !Array.isArray(bgData.y) || !Array.isArray(bgData.z)) return null;
+
+            const total = Math.min(bgData.x.length, bgData.y.length, bgData.z.length);
+            if (!total) return null;
+
+            const step = Math.max(1, Math.ceil(total / budget));
+            const limit = Math.min(budget, Math.ceil(total / step));
+
+            // 핵심: x/y/z와 colors를 같은 step으로 함께 샘플링합니다.
+            // 원본 전체를 렌더링하지 않기 때문에 렉은 줄이고, 점군의 실제 색감은 유지합니다.
+            const x = sampleNumericArray(bgData.x, step, limit);
+            const y = sampleNumericArray(bgData.y, step, limit);
+            const z = sampleNumericArray(bgData.z, step, limit);
+            const colors = sampleColorArray(bgData.colors || bgData.color || bgData.rgb, step, Math.min(x.length, limit));
+            return {
+                x,
+                y,
+                z,
+                colors: colors.length === x.length ? colors : null,
+                totalPoints: total,
+                renderedPoints: x.length,
+                step
+            };
+        }
+
+        function loadBackgroundAndRender(url, markers, metadata) {
+            const budget = getPointBudget();
+            if (!budget || budget <= 0) {
+                currentBackground = null;
+                backgroundUrl = "";
+                backgroundCacheKey = "markers-only";
+                renderPlot(markers, null, metadata);
+                hideScanOverlay();
+                setTag("viewerBadge", markers.some(m => m.status === "defect") ? "danger" : "ok", "마커 전용");
+                return;
+            }
+
+            if (!url) {
+                currentBackground = null;
+                backgroundUrl = "";
+                backgroundCacheKey = "";
+                renderPlot(markers, null, metadata);
+                hideScanOverlay();
+                return;
+            }
+
+            const nextCacheKey = getBackgroundCacheKey(url);
+            if (nextCacheKey === backgroundCacheKey && currentBackground) {
+                renderPlot(markers, currentBackground, metadata);
+                hideScanOverlay();
+                return;
+            }
+
+            backgroundUrl = url;
+            backgroundCacheKey = nextCacheKey;
+            currentBackground = null;
+            setTag("viewerBadge", "warn", "색상 배경 로딩");
+            showScanWaiting(`포인트클라우드 배경을 ${budget.toLocaleString()}점 이하로 색상 유지 경량화하는 중입니다.`);
+
+            const finishWith = (rawBg) => {
+                const lightBg = makeLightBackground(rawBg);
+                currentBackground = lightBg;
+                renderPlot(markers, lightBg, metadata);
+                hideScanOverlay();
+            };
+
+            if (url.endsWith(".json")) {
+                fetch(url)
+                    .then(res => res.json())
+                    .then(json => {
+                        const raw = json.latestBackground || json;
+                        finishWith(raw);
+                    })
+                    .catch(() => {
+                        toast("배경 JSON 로드 실패. 마커만 표시합니다.");
+                        renderPlot(markers, null, metadata);
+                        hideScanOverlay();
+                    });
+                return;
+            }
+
+            window.latestBackground = null;
+            const old = document.getElementById("backgroundScript");
+            if (old) old.remove();
+
+            const script = document.createElement("script");
+            script.id = "backgroundScript";
+            script.src = url;
+            script.onload = () => {
+                finishWith(window.latestBackground || null);
+            };
+            script.onerror = () => {
+                toast("배경 JS 로드 실패. 마커만 표시합니다.");
+                renderPlot(markers, null, metadata);
+                hideScanOverlay();
+            };
+            document.body.appendChild(script);
+        }
+
+        function renderPlot(markers, bgData, metadata = {}) {
+            const traces = [];
+            if (bgData && Array.isArray(bgData.x) && Array.isArray(bgData.y) && Array.isArray(bgData.z)) {
+                traces.push({
+                    type: "scatter3d",
+                    mode: "markers",
+                    x: bgData.x,
+                    y: bgData.y,
+                    z: bgData.z,
+                    marker: {
+                        size: 1.15,
+                        color: Array.isArray(bgData.colors) ? bgData.colors : "rgba(150,165,180,.42)",
+                        opacity: .72
+                    },
+                    name: `색상 유지 Point Cloud ${bgData.renderedPoints || bgData.x.length}/${bgData.totalPoints || bgData.x.length}`
+                });
+            }
+
+            const normal = markers.filter(m => m.status !== "defect");
+            const defect = markers.filter(m => m.status === "defect");
+
+            function markerTrace(list, color, name, symbolSize) {
+                if (!list.length) return null;
+                return {
+                    type: "scatter3d",
+                    mode: "markers+text",
+                    x: list.map(m => m.x),
+                    y: list.map(m => m.y),
+                    z: list.map(m => m.z + 0.012),
+                    text: list.map(m => m.id.replace("screw_", "나사 ")),
+                    textposition: "top center",
+                    textfont: { size: 18, color, family: "Arial Black, sans-serif" },
+                    customdata: list.map(m => m.id),
+                    marker: { size: symbolSize, color, symbol: "circle", line: { width: 2, color: "#ffffff" }, opacity: .95 },
+                    name,
+                    hovertemplate: "<b>%{text}</b><br>X=%{x:.4f}<br>Y=%{y:.4f}<br>Z=%{z:.4f}<extra></extra>"
+                };
+            }
+
+            const normalTrace = markerTrace(normal, "#2ecc71", "정상 나사", 8);
+            const defectTrace = markerTrace(defect, "#e74c3c", "불량 나사", 11);
+            if (normalTrace) traces.push(normalTrace);
+            if (defectTrace) traces.push(defectTrace);
+
+            const title = metadata.workstation_name
+                ? `${metadata.line_name || "검사 라인"} · ${metadata.workstation_name}`
+                : "JoinGo 3D Inspection";
+
+            const layout = {
+                title: { text: title, font: { color: "#edf3fa", size: 16 } },
+                paper_bgcolor: "rgba(0,0,0,0)",
+                plot_bgcolor: "rgba(0,0,0,0)",
+                margin: { l: 0, r: 0, b: 0, t: 44 },
+                legend: { font: { color: "#edf3fa" }, bgcolor: "rgba(0,0,0,0)" },
+                scene: {
+                    aspectmode: "data",
+                    xaxis: { title: "X", color: "#9aa8b7", gridcolor: "rgba(255,255,255,.12)", zerolinecolor: "rgba(255,255,255,.18)" },
+                    yaxis: { title: "Y", color: "#9aa8b7", gridcolor: "rgba(255,255,255,.12)", zerolinecolor: "rgba(255,255,255,.18)" },
+                    zaxis: { title: "Z", color: "#9aa8b7", gridcolor: "rgba(255,255,255,.12)", zerolinecolor: "rgba(255,255,255,.18)" },
+                    camera: { eye: { x: 1.45, y: 1.45, z: 1.15 } }
+                }
+            };
+
+            const config = { responsive: true, displaylogo: false };
+            Plotly.react("plot", traces, layout, config);
+
+            // --- [수정된 부분] 2D 렌더링 후 WebXR 화면(3D & 플로팅 대시보드) 동기화 트리거 ---
+            window.updateVRScene && window.updateVRScene(bgData, markers);
+
+            setTimeout(() => {
+                window.updateFloatingDashboard && window.updateFloatingDashboard();
+            }, 500);
+            // ------------------------------------------------------------------------
+
+            const plotEl = $("plot");
+            plotEl.removeAllListeners?.("plotly_click");
+            plotEl.on("plotly_click", (event) => {
+                const id = event.points?.[0]?.customdata;
+                if (id) {
+                    selectedScrewId = id;
+                    const cap = capturesIndex[currentCaptureId];
+                    if (cap) {
+                        const markersNow = normalizeMarkers(cap.markers);
+                        renderScrewList(markersNow);
+                        renderDetail(markersNow.find(m => m.id === selectedScrewId) || null);
+                    }
+                }
+            });
+        }
+
+        function renderScrewList(markers) {
+            const box = $("screwList");
+            if (!markers.length) {
+                box.innerHTML = `<div class="detail-empty">완성된 스캔 결과를 불러오면 나사 marker가 표시됩니다.</div>`;
+                return;
+            }
+            box.innerHTML = markers.map(m => {
+                const danger = m.status === "defect";
+                return `
+          <button class="row-card ${selectedScrewId === m.id ? "active" : ""}" data-id="${m.id}">
+            <div>
+              <div class="row-title">${m.id}</div>
+              <div class="row-meta">좌표 (${m.x.toFixed(4)}, ${m.y.toFixed(4)}, ${m.z.toFixed(4)})<br>단차 ${m.delta_z_mm ?? "-"} mm · 신뢰도 ${formatConfidence(m.confidence)}</div>
+            </div>
+            <span class="tag ${danger ? "danger" : "ok"}">${danger ? "DEFECT" : "NORMAL"}</span>
+          </button>
+        `;
+            }).join("");
+            box.querySelectorAll(".row-card").forEach(btn => {
+                btn.addEventListener("click", () => {
+                    selectedScrewId = btn.dataset.id;
+                    const cap = capturesIndex[currentCaptureId];
+                    const markersNow = normalizeMarkers(cap?.markers);
+                    renderScrewList(markersNow);
+                    renderDetail(markersNow.find(m => m.id === selectedScrewId) || null);
+                });
+            });
+        }
+
+        function formatConfidence(v) {
+            if (v === undefined || v === null || v === "") return "-";
+            const n = Number(v);
+            return Number.isFinite(n) ? `${(n * 100).toFixed(1)}%` : String(v);
+        }
+
+        function renderDetail(m) {
+            const panel = $("detailPanel");
+            if (!m) {
+                panel.innerHTML = `<div class="detail-empty">나사를 선택하면 상세 정보가 표시됩니다.</div>`;
+                return;
+            }
+            const danger = m.status === "defect";
+            panel.innerHTML = `
+        <span class="tag ${danger ? "danger" : "ok"}">${danger ? "불량" : "정상"}</span>
+        <div class="detail-grid">
+          <div class="cell"><span>나사 ID</span><b>${m.id}</b></div>
+          <div class="cell"><span>판정</span><b>${m.status}</b></div>
+          <div class="cell"><span>X</span><b>${m.x.toFixed(6)}</b></div>
+          <div class="cell"><span>Y</span><b>${m.y.toFixed(6)}</b></div>
+          <div class="cell"><span>Z</span><b>${m.z.toFixed(6)}</b></div>
+          <div class="cell"><span>FRAME</span><b>${m.frame_id}</b></div>
+          <div class="cell"><span>DEFECT TYPE</span><b>${m.defect_type || "-"}</b></div>
+          <div class="cell"><span>DELTA Z</span><b>${m.delta_z_mm ?? "-"} mm</b></div>
+          <div class="cell"><span>CONFIDENCE</span><b>${formatConfidence(m.confidence)}</b></div>
+          <div class="cell"><span>UPDATED</span><b>${timeText(m.updated_at)}</b></div>
+        </div>
+      `;
+        }
+
+        function renderEvents(events) {
+            const box = $("eventList");
+            if (!events.length) {
+                box.innerHTML = `<div class="detail-empty">이벤트 로그가 없습니다.</div>`;
+                return;
+            }
+            box.innerHTML = events.map(e => {
+                const warn = e.severity === "warning";
+                const s = e.summary || {};
+                return `
+          <div class="row-card">
+            <div>
+              <div class="row-title">${e.event_type || e.key}</div>
+              <div class="row-meta">${e.capture_id || "-"} · ${timeText(e.created_at)}<br>정상 ${s.normal_count ?? "-"} · 불량 ${s.defect_count ?? "-"} · 전체 ${s.total_count ?? "-"}</div>
+            </div>
+            <span class="tag ${warn ? "warn" : "ok"}">${e.severity || "info"}</span>
+          </div>
+        `;
+            }).join("");
+        }
+
+        function renderException(ex) {
+            const active = Boolean(ex?.active && ex?.status === "ACTIVE");
+            if (active) {
+                setPill("exceptionPill", "danger", ex.label || exceptionMeta[ex.type]?.label || "예외 발생");
+                showExceptionModal(ex);
+            } else if (ex?.resumeRequested) {
+                setPill("exceptionPill", "warn", "재개 요청됨");
+            } else {
+                setPill("exceptionPill", "ok", "예외 없음");
+            }
+        }
+
+        function showExceptionModal(ex) {
+            $("modalType").textContent = ex.label || exceptionMeta[ex.type]?.label || "예외 상황";
+            $("modalTitle").textContent = ex.label || "예외 상황 발생";
+            $("modalMessage").textContent = ex.message || exceptionMeta[ex.type]?.message || "설비 상태를 확인한 뒤 재개하세요.";
+            $("exceptionModal").classList.add("show");
+        }
+
+        function hideExceptionModal() {
+            $("exceptionModal").classList.remove("show");
+        }
+
+        async function raiseException(type) {
+            if (!db) return;
+            const meta = exceptionMeta[type] || exceptionMeta.PAUSE;
+            const payload = {
+                active: true,
+                type,
+                label: meta.label,
+                linenumber: 1,
+                status: "ACTIVE",
+                message: meta.message,
+                source: "JoinGo Web Test",
+                time: firebase.database.ServerValue.TIMESTAMP
+            };
+            await db.ref(PATHS.exceptionCurrent).set(payload);
+            await db.ref(PATHS.exceptionHistory).push({ ...payload, event: "OCCURRED", loggedAt: firebase.database.ServerValue.TIMESTAMP });
+            toast(`${meta.label} 테스트 신호를 DB에 저장했습니다.`);
+        }
+
+        async function sendResumeCommand() {
+            if (!db) return;
+            const ex = currentException || {};
+            const type = ex.type || "PAUSE";
+            const meta = exceptionMeta[type] || { label: ex.label || "예외 상황" };
+            const command = {
+                action: "RESUME",
+                exceptionType: type,
+                linenumber: ex.linenumber || 1,
+                requestedBy: "JoinGo Web UI",
+                time: firebase.database.ServerValue.TIMESTAMP
+            };
+            await db.ref(PATHS.exceptionCommand).push(command);
+            await db.ref(PATHS.exceptionCurrent).update({
+                active: false,
+                status: "RESUME_REQUESTED",
+                resumeRequested: true,
+                resumeRequestedAt: firebase.database.ServerValue.TIMESTAMP,
+                resumedBy: "JoinGo Web UI"
+            });
+            await db.ref(PATHS.exceptionHistory).push({
+                event: "RESUME_REQUESTED",
+                type,
+                label: meta.label,
+                linenumber: ex.linenumber || 1,
+                message: "작업자 조치 완료 후 웹 GUI에서 재개 신호를 전송했습니다.",
+                status: "RESUME_REQUESTED",
+                time: firebase.database.ServerValue.TIMESTAMP,
+                loggedAt: firebase.database.ServerValue.TIMESTAMP
+            });
+            hideExceptionModal();
+            toast("재개 신호를 exceptioncommand에 전송했습니다.");
+        }
+
+        async function setScanDoneForTest(value) {
+            if (!db) return;
+            const update = {
+                "3d_scan_done": Boolean(value),
+                scan_status: value ? "DONE" : "SCANNING",
+                updated_at: firebase.database.ServerValue.TIMESTAMP
+            };
+            if (!currentInspection.capture_id && pendingCaptureId) update.capture_id = pendingCaptureId;
+            await db.ref(PATHS.currentInspection).update(update);
+            if (!value) {
+                lastRenderedCaptureId = null;
+                scanDone = false;
+                renderScanState({ scan_status: "SCANNING" });
+            }
+            toast(value ? "3d_scan_done=true 테스트 신호를 저장했습니다." : "3d_scan_done=false 테스트 신호를 저장했습니다.");
+        }
+
+        $("captureSelect").addEventListener("change", (e) => {
+            currentCaptureId = e.target.value;
+            pendingCaptureId = currentCaptureId;
+            selectedScrewId = null;
+            if (scanDone) loadCaptureById(currentCaptureId, { reason: "manual", force: true });
+            else toast("3d_scan_done이 true가 아니므로 3D 렌더링은 보류합니다. 필요하면 강제 로드를 누르세요.");
+        });
+
+        $("btnLoadCompleted").addEventListener("click", () => {
+            const id = pendingCaptureId || currentCaptureId || pickLatestCaptureId(capturesIndex);
+            if (!id) return toast("불러올 캡처 ID가 없습니다.");
+            if (!scanDone) return toast("아직 3d_scan_done=true가 아닙니다. 스캔 완료 후 다시 시도하세요.");
+            loadCaptureById(id, { reason: "manual", force: true });
+        });
+
+        $("btnForceLoad").addEventListener("click", () => {
+            const id = currentCaptureId || pendingCaptureId || pickLatestCaptureId(capturesIndex);
+            if (!id) return toast("강제로 불러올 캡처 ID가 없습니다.");
+            loadCaptureById(id, { reason: "force", force: true });
+        });
+
+        $("btnRefreshBg").addEventListener("click", () => {
+            if (!currentCaptureId || !capturesIndex[currentCaptureId]) return toast("먼저 캡처를 불러오세요.");
+            backgroundUrl = "";
+            backgroundCacheKey = "";
+            currentBackground = null;
+            renderCapture(capturesIndex[currentCaptureId]);
+            toast("3D 배경 데이터를 경량 모드로 다시 불러옵니다.");
+        });
+
+        $("pointBudget").addEventListener("change", () => {
+            if (!currentCaptureId || !capturesIndex[currentCaptureId]) return;
+            backgroundCacheKey = "";
+            currentBackground = null;
+            renderCapture(capturesIndex[currentCaptureId]);
+            toast("포인트 수 제한을 변경해 3D 화면을 다시 렌더링합니다.");
+        });
+
+        initFirebase();
+    </script>
+
+    <!-- 새로 추가된 WebXR 통합 모듈 (Three.js 렌더링, VR 스틱 이동, 플로팅 대시보드) -->
+    <script type="module">
+        import * as THREE from 'three';
+        import { VRButton } from 'three/addons/webxr/VRButton.js';
+
+        let vrScene, vrCamera, vrRenderer, pointCloud, markersGroup;
+        let dashboardMesh, dashboardTexture;
+        let dolly; // 스틱 이동을 위한 가상 수레(뼈대)
+
+        function initVR() {
+            // 1. Scene 설정
+            vrScene = new THREE.Scene();
+            vrScene.background = new THREE.Color(0x0b0f14);
+
+            // 2. Dolly 및 Camera 설정
+            dolly = new THREE.Group();
+            dolly.position.set(0, 0, 3);
+            vrScene.add(dolly);
+
+            vrCamera = new THREE.PerspectiveCamera(70, window.innerWidth / window.innerHeight, 0.01, 100);
+            dolly.add(vrCamera);
+
+            // 3. Renderer 설정
+            vrRenderer = new THREE.WebGLRenderer({ antialias: true });
+            vrRenderer.setPixelRatio(window.devicePixelRatio);
+            vrRenderer.setSize(window.innerWidth, window.innerHeight);
+            vrRenderer.xr.enabled = true;
+
+            const vrButtonEl = VRButton.createButton(vrRenderer);
+            vrButtonEl.classList.add("btn", "blue");
+            vrButtonEl.style.position = "static";
+            document.getElementById('vr-container').appendChild(vrButtonEl);
+
+            // 4. VR 렌더링 루프 및 컨트롤러 이동 처리
+            vrRenderer.setAnimationLoop(() => {
+                handleControllerMovement();
+                vrRenderer.render(vrScene, vrCamera);
+            });
+
+            // 5. 그룹(마커용) 생성
+            markersGroup = new THREE.Group();
+            vrScene.add(markersGroup);
+
+            const light = new THREE.HemisphereLight(0xffffff, 0x444444);
+            light.position.set(0, 20, 0);
+            vrScene.add(light);
+
+            // 6. 플로팅 대시보드(캔버스 텍스처) 세팅
+            const tempCanvas = document.createElement('canvas');
+            tempCanvas.width = 1024;
+            tempCanvas.height = 1024;
+            const tempCtx = tempCanvas.getContext('2d');
+            tempCtx.fillStyle = '#111821';
+            tempCtx.fillRect(0, 0, 1024, 1024);
+
+            dashboardTexture = new THREE.CanvasTexture(tempCanvas);
+            const dashboardMaterial = new THREE.MeshBasicMaterial({
+                map: dashboardTexture,
+                side: THREE.DoubleSide
+            });
+
+            const dashboardGeometry = new THREE.PlaneGeometry(2.0, 1.125);
+            dashboardMesh = new THREE.Mesh(dashboardGeometry, dashboardMaterial);
+            dashboardMesh.position.set(0, 1.5, -1.5);
+            vrScene.add(dashboardMesh);
+        }
+
+        // Quest 2 스틱 이동 처리 함수
+        function handleControllerMovement() {
+            const session = vrRenderer.xr.getSession();
+            if (!session) return;
+            const speed = 0.05;
+
+            for (const source of session.inputSources) {
+                if (source && source.handedness === 'left' && source.gamepad) {
+                    const moveX = source.gamepad.axes[2] || 0;
+                    const moveZ = source.gamepad.axes[3] || 0;
+
+                    if (Math.abs(moveX) > 0.1 || Math.abs(moveZ) > 0.1) {
+                        const direction = new THREE.Vector3();
+                        vrCamera.getWorldDirection(direction);
+                        direction.y = 0;
+                        direction.normalize();
+
+                        const right = new THREE.Vector3();
+                        right.crossVectors(vrCamera.up, direction).normalize();
+
+                        dolly.position.addScaledVector(right, moveX * speed);
+                        dolly.position.addScaledVector(direction, -moveZ * speed);
+                    }
+                }
+            }
+        }
+
+        // 외부에서 Plotly 렌더링 시점에 호출해줄 브릿지 함수 (점군 및 마커 업데이트)
+        window.updateVRScene = function (bgData, markers) {
+            if (!vrScene) return;
+
+            if (pointCloud) {
+                vrScene.remove(pointCloud);
+                pointCloud.geometry.dispose();
+                pointCloud.material.dispose();
+            }
+            markersGroup.clear();
+
+            // Point Cloud 렌더링
+            if (bgData && bgData.x && bgData.y && bgData.z) {
+                const geometry = new THREE.BufferGeometry();
+                const vertices = [];
+                const colors = [];
+
+                for (let i = 0; i < bgData.x.length; i++) {
+                    vertices.push(bgData.x[i], bgData.y[i], bgData.z[i]);
+                    let c = new THREE.Color(bgData.colors ? bgData.colors[i] : 0x9aa8b7);
+                    colors.push(c.r, c.g, c.b);
+                }
+
+                geometry.setAttribute('position', new THREE.Float32BufferAttribute(vertices, 3));
+                geometry.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+
+                const material = new THREE.PointsMaterial({ size: 0.02, vertexColors: true });
+                pointCloud = new THREE.Points(geometry, material);
+                pointCloud.rotation.x = -Math.PI / 2;
+                vrScene.add(pointCloud);
+            }
+
+            // 3D 증강 마커 생성
+            if (markers && markers.length > 0) {
+                markers.forEach(m => {
+                    const isDefect = m.status === 'defect';
+                    const mat = new THREE.MeshStandardMaterial({
+                        color: isDefect ? 0xff5d6c : 0x55e08a,
+                        emissive: isDefect ? 0x660000 : 0x003300
+                    });
+                    const geo = isDefect ? new THREE.BoxGeometry(0.05, 0.05, 0.05) : new THREE.SphereGeometry(0.025);
+                    const mesh = new THREE.Mesh(geo, mat);
+                    mesh.position.set(m.x, m.z, -m.y);
+                    markersGroup.add(mesh);
+                });
+            }
+        };
+
+        // 외부에서 2D HTML 캡처 시점에 호출해줄 브릿지 함수
+        window.updateFloatingDashboard = function () {
+            if (!dashboardTexture) return;
+            const targetElement = document.body;
+
+            html2canvas(targetElement, {
+                backgroundColor: '#0b0f14',
+                scale: window.devicePixelRatio
+            }).then(canvas => {
+                dashboardTexture.image = canvas;
+                dashboardTexture.needsUpdate = true;
+            });
+        };
+
+        initVR();
+    </script>
+</body>
+
+</html>
